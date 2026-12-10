@@ -13,6 +13,7 @@ max_open_positions = 4
 max_orders_per_day = 3
 daily_loss_stop_pct = 5.0     # stop trading for the day after losing this % of equity
 min_cash_reserve = 10.00      # never deploy the last $10
+reentry_cooldown_days = 5     # after selling a stock, no buying it back for this many trading days
 
 [graduation]
 # A strategy is only a candidate for real money once paper results clear ALL of these.

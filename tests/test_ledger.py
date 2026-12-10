@@ -21,3 +21,25 @@ def test_paper_round_trip(tmp_path, monkeypatch):
     assert m["closed_trades"] == 1 and m["win_rate_pct"] == 100.0 and m["realized_pnl"] == 1.0
     assert conn.execute("SELECT COUNT(*) FROM rejections").fetchone()[0] == 1
     assert m["ready_for_real_money"] is False
+
+
+def test_time_stop_exit_blocks_rebuy_for_five_trading_days(tmp_path, monkeypatch):
+    """Dec 9: AMZN sold on its 7-day time stop still met every entry rule. It must not be re-bought until Dec 17."""
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "t.db")
+    day = {"v": "2026-11-30"}
+    monkeypatch.setattr(db, "today", lambda: day["v"])
+
+    def order(side, **kw):
+        args = ["order", "--symbol", "AMZN", "--side", side, "--price", "256.73", "--strategy", "pullback",
+                "--reason", "test"]
+        args += ["--all"] if side == "sell" else ["--dollars", "20"]
+        return cli.main(args)
+
+    assert order("buy") == 0
+    day["v"] = "2026-12-09"
+    assert order("sell") == 0
+    for d in ["2026-12-09", "2026-12-10", "2026-12-14", "2026-12-16"]:
+        day["v"] = d
+        assert order("buy") == 2, d
+    day["v"] = "2026-12-17"
+    assert order("buy") == 0

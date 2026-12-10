@@ -31,7 +31,10 @@ def cmd_status(args, cfg, conn):
         "positions": {s: {"shares": round(p["shares"], 6), "cost": round(p["cost"], 2),
                           "opened": p["opened"], "value": round(state.position_value[s], 2)} for s, p in pos.items()},
         "limits": {"max_order_dollars": cfg.max_order_dollars, "max_open_positions": cfg.max_open_positions,
-                   "daily_loss_stop_pct": cfg.daily_loss_stop_pct, "min_cash_reserve": cfg.min_cash_reserve},
+                   "daily_loss_stop_pct": cfg.daily_loss_stop_pct, "min_cash_reserve": cfg.min_cash_reserve,
+                   "reentry_cooldown_days": cfg.reentry_cooldown_days},
+        "cooling_down": {s: f"sold {n} trading day(s) ago, can buy again in {cfg.reentry_cooldown_days - n + 1} trading day(s)"
+                         for s, n in state.days_since_exit.items() if n <= cfg.reentry_cooldown_days},
     }
     print(json.dumps(out, indent=2))
 

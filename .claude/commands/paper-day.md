@@ -5,7 +5,7 @@ description: Run one paper-trading day: read market data from Robinhood, decide 
 Run today's paper-trading session. Follow CLAUDE.md and STRATEGY.md exactly.
 
 0. If running in the cloud (`$CLAUDE_CODE_REMOTE` is `true`), first run `scripts/ledger_sync.sh pull` to restore the paper ledger.
-1. `python3 -m tradeagent.cli status` to see paper cash, positions, and orders left today.
+1. `python3 -m tradeagent.cli status` to see paper cash, positions, orders left today, and any symbols in their re-entry cooldown (skip those when scanning for entries).
 2. Using ONLY allowlisted read tools on the Robinhood MCP (`robinhood-trading` locally, or the Robinhood connector in the cloud), get current quotes (`get_equity_quotes`) for every symbol held, SPY, and the watchlist in STRATEGY.md. Use `get_equity_historicals` or `get_equity_technical_indicators` for the 10-day high and 50-day average, and `get_earnings_calendar` to avoid entering right before earnings.
 3. `python3 -m tradeagent.cli mark --prices '<json of symbol: price>' --benchmark <SPY price>`.
 4. Apply STRATEGY.md's exit rules to each holding first, then its entry rules. For each trade, run `python3 -m tradeagent.cli order ...` with the strategy name and a one-sentence reason that cites the numbers. If the guardrails block it, accept that and do not retry with tweaked numbers.
