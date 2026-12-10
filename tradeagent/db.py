@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .config import DB_PATH, Config
-from .guardrails import AccountState
+from .guardrails import AccountState, trading_days_between
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS trades (
@@ -98,6 +98,12 @@ def account_state(conn: sqlite3.Connection, cfg: Config, prices: dict[str, float
     prev = conn.execute("SELECT equity FROM marks WHERE day < ? ORDER BY day DESC LIMIT 1", (today(),)).fetchone()
     orders_today = conn.execute(
         "SELECT COUNT(*) FROM trades WHERE day=? AND mode='paper'", (today(),)).fetchone()[0]
+    now = date.fromisoformat(today())
+    days_since_exit = {
+        r["symbol"]: trading_days_between(date.fromisoformat(r["last_sell"]), now)
+        for r in conn.execute("SELECT symbol, MAX(day) AS last_sell FROM trades"
+                              " WHERE mode='paper' AND side='sell' GROUP BY symbol")
+    }
     return AccountState(
         cash=c,
         equity=round(equity, 2),
@@ -105,6 +111,7 @@ def account_state(conn: sqlite3.Connection, cfg: Config, prices: dict[str, float
         open_symbols=frozenset(pos),
         position_value=value,
         orders_today=orders_today,
+        days_since_exit=days_since_exit,
     )
 
 
