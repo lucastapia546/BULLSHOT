@@ -44,6 +44,21 @@ CREATE TABLE IF NOT EXISTS notes (
     kind TEXT NOT NULL,           -- takeaway | plan | lesson
     text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS plans (   -- what the rules allowed that day (tradeagent/rules.py)
+    day TEXT PRIMARY KEY,
+    plan TEXT NOT NULL               -- JSON
+);
+CREATE TABLE IF NOT EXISTS decisions (  -- Claude's call on each shortlisted stock
+    day TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    verdict TEXT NOT NULL,           -- buy | skip
+    confidence REAL NOT NULL,        -- % chance it beats SPY over the next 10 sessions
+    price REAL NOT NULL,
+    cause TEXT NOT NULL,             -- why the stock fell, with source
+    reason TEXT NOT NULL,
+    PRIMARY KEY (day, symbol)
+);
 """
 
 
@@ -146,4 +161,30 @@ def record_mark(conn, cfg: Config, prices: dict[str, float], benchmark: float | 
 
 def add_note(conn, kind: str, text: str, day: str | None = None) -> None:
     conn.execute("INSERT INTO notes (day, kind, text) VALUES (?,?,?)", (day or today(), kind, text))
+    conn.commit()
+
+
+def get_meta(conn, key: str) -> str | None:
+    row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_meta(conn, key: str, value: str) -> None:
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)", (key, value))
+    conn.commit()
+
+
+def save_plan(conn, plan: dict) -> None:
+    conn.execute("INSERT OR REPLACE INTO plans (day, plan) VALUES (?,?)", (today(), json.dumps(plan)))
+    conn.commit()
+
+
+def plan_today(conn) -> dict | None:
+    row = conn.execute("SELECT plan FROM plans WHERE day=?", (today(),)).fetchone()
+    return json.loads(row["plan"]) if row else None
+
+
+def record_decision(conn, *, symbol, verdict, confidence, price, cause, reason) -> None:
+    conn.execute("INSERT OR REPLACE INTO decisions (day, symbol, verdict, confidence, price, cause, reason)"
+                 " VALUES (?,?,?,?,?,?,?)", (today(), symbol.upper(), verdict, confidence, price, cause, reason))
     conn.commit()
