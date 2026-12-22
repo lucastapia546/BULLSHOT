@@ -22,10 +22,12 @@ tradeagent.cli  ──guardrails.py (config.toml caps)──▶  data/trades.db 
 | File | What it does |
 |---|---|
 | `config.toml` | Mode (`paper`), $ caps, position limits, daily loss stop, graduation bar |
-| `STRATEGY.md` | The trading rules the agent follows |
+| `STRATEGY.md` | The trading plan and the evidence behind it |
+| `tradeagent/rules.py` | Applies the plan: exits, core holding, and the daily shortlist |
+| `scripts/backtest.py` | Replays the rules over saved Robinhood price history |
 | `tradeagent/guardrails.py` | Pure checks every order must pass |
 | `tradeagent/hook_guard.py` | Claude Code PreToolUse hook: allows reads, blocks everything else |
-| `tradeagent/cli.py` | `status`, `mark`, `order`, `note`, `report` |
+| `tradeagent/cli.py` | `start-test`, `scan`, `decide`, `order`, `status`, `mark`, `note`, `report` |
 | `tradeagent/report.py` | Metrics and the HTML report |
 | `.claude/commands/paper-day.md` | The `/paper-day` routine |
 
@@ -54,5 +56,4 @@ python3 -m pytest -q
 
 ## Not built yet
 - Live trading. It needs Lucas's explicit go-ahead after the paper results clear the bar in `config.toml`.
-- Scheduling `/paper-day` automatically.
 - Importing Lucas's real Robinhood order history into the report.

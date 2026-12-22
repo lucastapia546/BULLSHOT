@@ -1,7 +1,8 @@
 """Pure guardrail checks. No I/O: callers pass in the current account state."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 from .config import Config
 
@@ -23,6 +24,19 @@ class AccountState:
     open_symbols: frozenset[str]
     position_value: dict[str, float]  # symbol -> current market value
     orders_today: int
+    # symbol -> trading days since we last sold it (0 = sold today). Only recent exits need to be here.
+    days_since_exit: dict[str, int] = field(default_factory=dict)
+
+
+def trading_days_between(start: date, end: date) -> int:
+    """Weekdays after `start` up to and including `end` (0 if same day). Ignores exchange holidays."""
+    if end <= start:
+        return 0
+    days, d = 0, start
+    while d < end:
+        d += timedelta(days=1)
+        days += d.weekday() < 5
+    return days
 
 
 @dataclass(frozen=True)
@@ -66,6 +80,11 @@ def check_order(order: OrderRequest, state: AccountState, cfg: Config) -> Verdic
     if side == "buy":
         if symbol not in state.open_symbols and len(state.open_symbols) >= cfg.max_open_positions:
             reasons.append(f"already holding {len(state.open_symbols)} positions (max {cfg.max_open_positions})")
+        since = state.days_since_exit.get(symbol)
+        if since is not None and since <= cfg.reentry_cooldown_days:
+            left = cfg.reentry_cooldown_days - since + 1
+            reasons.append(f"sold {symbol} {since} trading day(s) ago; re-entry cooldown is "
+                           f"{cfg.reentry_cooldown_days} days ({left} more to wait)")
         if state.cash - order.dollars < cfg.min_cash_reserve:
             reasons.append(f"would leave ${state.cash - order.dollars:.2f} cash, reserve is ${cfg.min_cash_reserve:.2f}")
     elif side == "sell":

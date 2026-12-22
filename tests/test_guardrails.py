@@ -61,3 +61,24 @@ def test_daily_loss_stop_blocks_buys_not_sells(cfg):
 def test_cannot_oversell(cfg):
     s = state(open_symbols=frozenset({"AAPL"}), position_value={"AAPL": 10.0})
     assert not check_order(OrderRequest("AAPL", "sell", 20, 230), s, cfg)
+
+
+def test_trading_days_between_skips_weekends():
+    from datetime import date
+    from tradeagent.guardrails import trading_days_between
+    wed = date(2026, 12, 9)
+    assert trading_days_between(wed, wed) == 0
+    assert trading_days_between(wed, date(2026, 12, 11)) == 2   # Thu, Fri
+    assert trading_days_between(wed, date(2026, 12, 14)) == 3   # weekend not counted
+    assert trading_days_between(wed, date(2026, 12, 16)) == 5
+
+
+def test_reentry_cooldown(cfg):
+    assert cfg.reentry_cooldown_days == 5
+    buy = OrderRequest("AMZN", "buy", 20, 256)
+    for since in range(0, 6):  # sold today through 5 trading days ago: blocked
+        v = check_order(buy, state(days_since_exit={"AMZN": since}), cfg)
+        assert not v and any("cooldown" in r for r in v.reasons)
+    assert check_order(buy, state(days_since_exit={"AMZN": 6}), cfg)
+    # other symbols and sells are unaffected
+    assert check_order(OrderRequest("AAPL", "buy", 20, 346), state(days_since_exit={"AMZN": 0}), cfg)

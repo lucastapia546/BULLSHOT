@@ -24,6 +24,7 @@ class Config:
     max_orders_per_day: int
     daily_loss_stop_pct: float
     min_cash_reserve: float
+    reentry_cooldown_days: int
     asset_types: tuple[str, ...]
     min_price: float
     blocked_symbols: frozenset[str]
@@ -31,6 +32,7 @@ class Config:
     allowed_tools: frozenset[str]
     order_patterns: tuple[str, ...]
     graduation: dict = field(default_factory=dict)
+    strategy: dict = field(default_factory=dict)
 
 
 def load_config(path: Path | None = None) -> Config:
@@ -47,6 +49,7 @@ def load_config(path: Path | None = None) -> Config:
         max_orders_per_day=int(b["max_orders_per_day"]),
         daily_loss_stop_pct=float(b["daily_loss_stop_pct"]),
         min_cash_reserve=float(b["min_cash_reserve"]),
+        reentry_cooldown_days=int(b.get("reentry_cooldown_days", 0)),
         asset_types=tuple(a.lower() for a in u["asset_types"]),
         min_price=float(u["min_price"]),
         blocked_symbols=frozenset(s.upper() for s in u.get("blocked_symbols", [])),
@@ -54,4 +57,5 @@ def load_config(path: Path | None = None) -> Config:
         allowed_tools=frozenset(m["allowed_tools"]),
         order_patterns=tuple(p.lower() for p in m.get("order_patterns", [])),
         graduation=dict(raw.get("graduation", {})),
+        strategy=dict(raw.get("strategy", {})),
     )

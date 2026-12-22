@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .config import DB_PATH, Config
-from .guardrails import AccountState
+from .guardrails import AccountState, trading_days_between
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS trades (
@@ -43,6 +43,21 @@ CREATE TABLE IF NOT EXISTS notes (
     day TEXT NOT NULL,
     kind TEXT NOT NULL,           -- takeaway | plan | lesson
     text TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS plans (   -- what the rules allowed that day (tradeagent/rules.py)
+    day TEXT PRIMARY KEY,
+    plan TEXT NOT NULL               -- JSON
+);
+CREATE TABLE IF NOT EXISTS decisions (  -- Claude's call on each shortlisted stock
+    day TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    verdict TEXT NOT NULL,           -- buy | skip
+    confidence REAL NOT NULL,        -- % chance it beats SPY over the next 10 sessions
+    price REAL NOT NULL,
+    cause TEXT NOT NULL,             -- why the stock fell, with source
+    reason TEXT NOT NULL,
+    PRIMARY KEY (day, symbol)
 );
 """
 
@@ -98,6 +113,12 @@ def account_state(conn: sqlite3.Connection, cfg: Config, prices: dict[str, float
     prev = conn.execute("SELECT equity FROM marks WHERE day < ? ORDER BY day DESC LIMIT 1", (today(),)).fetchone()
     orders_today = conn.execute(
         "SELECT COUNT(*) FROM trades WHERE day=? AND mode='paper'", (today(),)).fetchone()[0]
+    now = date.fromisoformat(today())
+    days_since_exit = {
+        r["symbol"]: trading_days_between(date.fromisoformat(r["last_sell"]), now)
+        for r in conn.execute("SELECT symbol, MAX(day) AS last_sell FROM trades"
+                              " WHERE mode='paper' AND side='sell' GROUP BY symbol")
+    }
     return AccountState(
         cash=c,
         equity=round(equity, 2),
@@ -105,6 +126,7 @@ def account_state(conn: sqlite3.Connection, cfg: Config, prices: dict[str, float
         open_symbols=frozenset(pos),
         position_value=value,
         orders_today=orders_today,
+        days_since_exit=days_since_exit,
     )
 
 
@@ -139,4 +161,30 @@ def record_mark(conn, cfg: Config, prices: dict[str, float], benchmark: float | 
 
 def add_note(conn, kind: str, text: str, day: str | None = None) -> None:
     conn.execute("INSERT INTO notes (day, kind, text) VALUES (?,?,?)", (day or today(), kind, text))
+    conn.commit()
+
+
+def get_meta(conn, key: str) -> str | None:
+    row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_meta(conn, key: str, value: str) -> None:
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)", (key, value))
+    conn.commit()
+
+
+def save_plan(conn, plan: dict) -> None:
+    conn.execute("INSERT OR REPLACE INTO plans (day, plan) VALUES (?,?)", (today(), json.dumps(plan)))
+    conn.commit()
+
+
+def plan_today(conn) -> dict | None:
+    row = conn.execute("SELECT plan FROM plans WHERE day=?", (today(),)).fetchone()
+    return json.loads(row["plan"]) if row else None
+
+
+def record_decision(conn, *, symbol, verdict, confidence, price, cause, reason) -> None:
+    conn.execute("INSERT OR REPLACE INTO decisions (day, symbol, verdict, confidence, price, cause, reason)"
+                 " VALUES (?,?,?,?,?,?,?)", (today(), symbol.upper(), verdict, confidence, price, cause, reason))
     conn.commit()

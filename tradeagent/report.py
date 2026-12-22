@@ -75,6 +75,52 @@ def metrics(conn, cfg: Config) -> dict:
     }
 
 
+def decision_scores(conn, core: str, horizon: int = 10) -> dict:
+    """How Claude's calls did against SPY over the next `horizon` sessions, buys and skips alike."""
+    marks = [(r["day"], json.loads(r["prices"])) for r in conn.execute("SELECT day, prices FROM marks ORDER BY day")]
+    index = {day: i for i, (day, _) in enumerate(marks)}
+    out: dict = {"buy": [], "skip": [], "brier": []}
+    for d in conn.execute("SELECT * FROM decisions"):
+        i = index.get(d["day"])
+        if i is None or i + horizon >= len(marks):
+            continue
+        then, later = marks[i][1], marks[i + horizon][1]
+        if not all(k in p for k in (d["symbol"], core) for p in (then, later)):
+            continue
+        excess = (later[d["symbol"]] / d["price"] - later[core] / then[core]) * 100
+        out[d["verdict"]].append(excess)
+        out["brier"].append((d["confidence"] / 100 - (excess > 0)) ** 2)
+    avg = lambda xs: round(sum(xs) / len(xs), 2) if xs else None
+    return {"scored": len(out["brier"]), "buys_vs_spy_pct": avg(out["buy"]), "skips_vs_spy_pct": avg(out["skip"]),
+            "brier": avg(out["brier"])}
+
+
+def _comparison_section(conn, cfg: Config, m: dict) -> str:
+    """Claude's account vs the rules-only account, plus the decision log. Empty before v2."""
+    rules_path = db.DB_PATH.with_name("rules.db")
+    if not db.get_meta(conn, "test_id") or not rules_path.exists():
+        return ""
+    e = html.escape
+    r = metrics(db.connect(rules_path), cfg)
+    s = decision_scores(conn, cfg.strategy["core_symbol"])
+    rows = "".join(
+        f"<tr><td>{name}</td><td class=num>{_pct(x['total_return_pct'])}</td><td class=num>{x['max_drawdown_pct']:.2f}%</td>"
+        f"<td class=num>{x['closed_trades']}</td></tr>"
+        for name, x in (("Claude picks from the shortlist", m), ("Rules only, no judgment", r)))
+    log = "".join(
+        f"<tr><td>{e(d['day'])}</td><td><b>{e(d['symbol'])}</b></td><td>{e(d['verdict'])}</td>"
+        f"<td class=num>{d['confidence']:.0f}%</td><td>{e(d['cause'])}</td><td>{e(d['reason'])}</td></tr>"
+        for d in conn.execute("SELECT * FROM decisions ORDER BY day DESC, verdict, symbol LIMIT 60")) or \
+        "<tr><td colspan=6 class=muted>No decisions yet</td></tr>"
+    score = ("No calls are 10 sessions old yet." if not s["scored"] else
+             f"{s['scored']} calls scored after 10 sessions. Buys vs SPY: {_pct(s['buys_vs_spy_pct'])}. "
+             f"Skips vs SPY: {_pct(s['skips_vs_spy_pct'])}. Forecast error (Brier): {s['brier']}, where 0.25 is a coin flip.")
+    return (f"<div class='card'><h2>Is Claude's judgment adding anything?</h2><table><tr><th>Account</th><th class=num>Return</th>"
+            f"<th class=num>Max drawdown</th><th class=num>Closed trades</th></tr>{rows}</table><p class='muted'>{score}</p></div>"
+            f"<div class='card'><h2>Decision log</h2><table><tr><th>Day</th><th>Symbol</th><th>Call</th>"
+            f"<th class=num>Confidence</th><th>Why it fell</th><th>Reasoning</th></tr>{log}</table></div>")
+
+
 def _money(x):
     return "n/a" if x is None else f"${x:,.2f}"
 
@@ -129,7 +175,7 @@ def write_report(conn, cfg: Config, out: str | None = None) -> Path:
                  else "Not ready for real money yet. Keep paper trading."),
         verdict_cls="good" if ready else "wait",
         grad_rows=grad_rows, strat_rows=strat_rows, trade_rows=trade_rows, rej_rows=rej_rows,
-        notes=note_items, series=json.dumps(series))
+        comparison=_comparison_section(conn, cfg, m), notes=note_items, series=json.dumps(series))
     path = Path(out) if out else ROOT / "data" / "report.html"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(page)
@@ -198,6 +244,7 @@ ul.notes {{ list-style:none; padding:0; margin:0 }} ul.notes li {{ padding:8px 0
  <div class="card"><h2>Takeaways</h2><ul class="notes">{notes}</ul></div>
 </div>
 
+{comparison}
 <div class="card"><h2>By strategy</h2>
  <table><tr><th>Strategy</th><th class=num>Closed</th><th class=num>Win rate</th><th class=num>Realized P&amp;L</th></tr>{strat_rows}</table>
  <p class="muted">Realized P&amp;L: {realized}</p></div>

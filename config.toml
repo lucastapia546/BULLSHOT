@@ -13,15 +13,40 @@ max_open_positions = 4
 max_orders_per_day = 3
 daily_loss_stop_pct = 5.0     # stop trading for the day after losing this % of equity
 min_cash_reserve = 10.00      # never deploy the last $10
+reentry_cooldown_days = 5     # after selling a stock, no buying it back for this many trading days
 
 [graduation]
 # A strategy is only a candidate for real money once paper results clear ALL of these.
 # Switching to live still requires Lucas to edit `mode` by hand.
-min_trading_days = 20
+min_trading_days = 60          # v1 used 20; 60 gives v2 room to reach 15 closed trades and is harder to pass by luck
 min_closed_trades = 15
 min_total_return_pct = 2.0     # over the paper period
 must_beat_benchmark = true     # vs buying and holding SPY over the same days
 max_drawdown_pct = 8.0
+
+[strategy]
+# v2 "core + researched pullback". Numbers used by tradeagent/rules.py; the why is in STRATEGY.md.
+# Changing any of these starts a new test: change `id` too, so old and new results never mix.
+id = "v2"
+core_symbol = "SPY"
+core_dollars = 45.00          # held for the whole test so we are not sitting in cash
+active_dollars = 15.00        # size of each pullback trade (up to 3 at once beside the core)
+max_new_entries_per_day = 1
+trend_days = 200              # price must be above this moving average
+pullback_pct = 3.0            # and at least this far below its 10-day high
+pullback_high_days = 10
+max_drop_today_pct = 4.0      # skip anything falling 4% or more today
+take_profit_pct = 8.0
+stop_loss_pct = 6.0
+max_hold_days = 10            # trading sessions
+shortlist_size = 5            # deepest pullbacks handed to Claude to research
+watchlist = [
+  "QQQ", "IWM", "DIA", "EFA", "EEM", "GLD", "TLT",
+  "XLK", "XLF", "XLV", "XLY", "XLP", "XLI", "XLU", "XLB", "XLRE", "XLC", "XLE",
+  "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "JPM", "UNH", "LLY", "JNJ", "V", "COST", "WMT",
+  "HD", "PG", "KO", "CAT", "XOM", "CVX", "AVGO", "ORCL", "CRM", "NFLX", "AMD", "BAC", "GS", "MCD",
+  "DIS", "TSLA", "INTC", "PFE", "T", "BA",
+]
 
 [universe]
 asset_types = ["stock", "etf"]   # no options, crypto, margin, or short selling
